@@ -1,0 +1,21 @@
+{
+  "name": "codex-app-server-demos",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "excute:stdio": "node src/stdio.ts",
+    "excute:ws": "node src/websocket.ts",
+    "excute:unix": "node src/unix-socket.ts",
+    "server:ws": "codex app-server --listen ws://127.0.0.1:4500",
+    "server:unix": "mkdir -p -m 700 .run && codex app-server --listen \"unix://$PWD/.run/codex.sock\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "@types/ws": "^8.18.0",
+    "typescript": "^5.9.0"
+  }
+}
