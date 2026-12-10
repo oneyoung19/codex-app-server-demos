@@ -8,6 +8,16 @@
 | [WebSocket](src/websocket.ts) | 连接 `ws://127.0.0.1:4500`，每个文本帧一条 JSON | 单独的服务端进程可接受后续连接 |
 | [Unix socket](src/unix-socket.ts) | 在本机 socket 上完成 WebSocket 握手，再收发文本帧 | 单独的服务端进程可接受后续连接 |
 
+## 生产部署选型
+
+| 部署场景 | 建议方式 | 选择依据 |
+| --- | --- | --- |
+| 业务后端与 App Server 在同一台 Linux 主机上，App Server 由 systemd 独立托管 | **Unix socket**（`execute:unix`） | 后端发布重启后，可以重新连接仍在运行的 App Server。用 socket 文件和父目录的权限控制哪些服务账号能连接。 |
+| 每个 worker 或容器负责启动、管理自己的 Codex 子进程 | **stdio**（`execute:stdio`） | worker 可以直接通过已有管道发送请求、读取事件，并管理子进程的生命周期。[Codex Web 的 worker 架构](https://openai.com/index/unlocking-the-codex-harness/) |
+| 业务后端需要跨主机直连 App Server | **谨慎采用 WebSocket over TCP**（`execute:ws`） | 官方将 TCP WebSocket 监听标为实验性且不提供支持。采用时，在服务入口终止 TLS，让客户端通过 `wss://` 连接，并在 WebSocket 握手时校验 Bearer 令牌。[官方传输与认证说明](https://developers.openai.com/codex/app-server/#protocol) |
+
+**需要跨重启续聊时**，将 `thread/start` 的 `ephemeral: true` 改为 `false`，并在业务数据库中保存业务会话 ID 与 Codex `threadId` 的对应关系。后端重连后，用 `thread/resume` 恢复会话，核对上一轮状态和已产生的工具结果，再决定是否发起新的 `turn/start`，避免重复执行。[会话生命周期](https://developers.openai.com/codex/app-server/#lifecycle-overview)
+
 ## 环境
 
 macOS 或 Linux，Node.js 22.18+，pnpm 12.15.0，可从终端启动的 Codex CLI。在项目目录运行 `pnpm install --frozen-lockfile` 可按锁文件安装依赖。发送真实 prompt 前，用 `codex login status` 检查模型登录状态。加 `--check` 只验证协议握手。
