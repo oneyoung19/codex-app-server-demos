@@ -1,11 +1,5 @@
-import { invokeTool, type DemoTool } from "./tools/tool.ts";
-
-// Each transport delivers one complete JSON message at a time.
-export interface Connection {
-  messages: AsyncIterable<string>;
-  send: (json: string) => Promise<void>;
-  close: () => void;
-}
+import type { Connection } from "../transports/connection.ts";
+import { invokeTool, type DemoTool } from "../tools/tool.ts";
 
 type Turn = { id: string; status: string; error?: { message: string } | null };
 type DemoInstance = {

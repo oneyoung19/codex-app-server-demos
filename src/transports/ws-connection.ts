@@ -3,7 +3,7 @@ import { createConnection } from "node:net";
 import { resolve } from "node:path";
 import WebSocket from "ws";
 import type { ClientOptions, RawData } from "ws";
-import type { Connection } from "./demo.ts";
+import type { Connection } from "./connection.ts";
 
 export function openUnixSocket(): Promise<Connection> {
   const path = resolve(process.env.CODEX_SOCKET ?? ".run/codex.sock");

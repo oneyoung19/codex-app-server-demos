@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { runDemo } from "./demo.ts";
+import type { Connection } from "./connection.ts";
 
-await runDemo(async () => {
+export async function openStdio(): Promise<Connection> {
   const child = spawn("codex", ["app-server", "--listen", "stdio://"], {
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -20,4 +20,4 @@ await runDemo(async () => {
       child.stdin.end();
     },
   };
-});
+}

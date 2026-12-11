@@ -4,9 +4,9 @@
 
 | 示例 | 客户端如何连接 | 服务的生命周期 |
 | --- | --- | --- |
-| [stdio](src/stdio.ts) | 启动子进程，通过 stdin/stdout 逐行收发 JSON | 客户端用完后关闭管道 |
-| [WebSocket](src/websocket.ts) | 连接 `ws://127.0.0.1:4500`，每个文本帧一条 JSON | 单独的服务端进程可接受后续连接 |
-| [Unix socket](src/unix-socket.ts) | 在本机 socket 上完成 WebSocket 握手，再收发文本帧 | 单独的服务端进程可接受后续连接 |
+| [stdio](src/instances/stdio.ts) | 启动子进程，通过 stdin/stdout 逐行收发 JSON | 客户端用完后关闭管道 |
+| [WebSocket](src/instances/websocket.ts) | 连接 `ws://127.0.0.1:4500`，每个文本帧一条 JSON | 单独的服务端进程可接受后续连接 |
+| [Unix socket](src/instances/unix-socket.ts) | 在本机 socket 上完成 WebSocket 握手，再收发文本帧 | 单独的服务端进程可接受后续连接 |
 
 ## 生产部署选型
 
@@ -93,12 +93,21 @@ pnpm run execute:unix:ticket "请调用 get_ticket 查询 T-9999"
 
 - [src/tools/get-ticket.ts](src/tools/get-ticket.ts) 导出 `getTicket`。它的 `spec` 描述模型可见的接口，`execute` 负责校验参数并查询工单。
 - [src/instances/ticket-support.ts](src/instances/ticket-support.ts) 选择 Unix socket、`tools: [getTicket]`、场景指令和默认问题。要创建另一个场景，可以在 `src/instances/` 下新增入口，导入所需工具，在 `tools` 数组中组合它们。
-- [src/demo.ts](src/demo.ts) 用同一个工具列表生成注册请求并分派调用。因此，同一份 `getTicket` 实现可以被多个实例复用，每个实例只执行自己注册的工具。
+- [src/protocol/demo.ts](src/protocol/demo.ts) 用同一个工具列表生成注册请求并分派调用。因此，同一份 `getTicket` 实现可以被多个实例复用，每个实例只执行自己注册的工具。
+
+## 源码目录
+
+| 目录 | 职责 |
+| --- | --- |
+| [src/instances/](src/instances/) | 四个可运行入口，每个入口选择传输方式并组装场景需要的工具。 |
+| [src/transports/](src/transports/) | 统一连接接口，以及 stdio、TCP WebSocket 和 Unix socket 的连接实现。 |
+| [src/protocol/](src/protocol/) | 处理握手、thread 和 turn 生命周期、工具回调与流式回复。 |
+| [src/tools/](src/tools/) | 可复用的工具定义、参数校验和执行逻辑。 |
 
 ## 阅读协议代码
 
-[demo.ts](src/demo.ts) 负责应用协议。客户端发送 `initialize`，收到响应后发送 `initialized`。普通模式继续调用 `thread/start` 和 `turn/start`，将 `item/agentMessage/delta` 写到 stdout，并检查 `turn/completed` 的最终状态。会话和轮次 ID 写到 stderr。服务端发来的审批请求会得到明确回复。示例创建只读的临时会话，用于单轮演示。
+[demo.ts](src/protocol/demo.ts) 负责应用协议。客户端发送 `initialize`，收到响应后发送 `initialized`。普通模式继续调用 `thread/start` 和 `turn/start`，将 `item/agentMessage/delta` 写到 stdout，并检查 `turn/completed` 的最终状态。会话和轮次 ID 写到 stderr。服务端发来的审批请求会得到明确回复。示例创建只读的临时会话，用于单轮演示。
 
-[ws-connection.ts](src/ws-connection.ts) 负责 WebSocket 帧。TCP 和 Unix socket 共用这个文件，Unix 示例通过 `net.createConnection({ path })` 选择底层连接。运行 `pnpm run typecheck` 可检查全部入口的 TypeScript 类型。
+[ws-connection.ts](src/transports/ws-connection.ts) 负责 WebSocket 帧。TCP 和 Unix socket 共用这个文件，Unix 示例通过 `net.createConnection({ path })` 选择底层连接。运行 `pnpm run typecheck` 可检查全部入口的 TypeScript 类型。
 
 协议字段与生命周期详见 [Codex App Server 官方文档](https://developers.openai.com/codex/app-server/)。

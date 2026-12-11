@@ -1,6 +1,6 @@
-import { runDemo } from "../demo.ts";
+import { runDemo } from "../protocol/demo.ts";
 import { getTicket } from "../tools/get-ticket.ts";
-import { openUnixSocket } from "../ws-connection.ts";
+import { openUnixSocket } from "../transports/ws-connection.ts";
 
 await runDemo(openUnixSocket, {
   tools: [getTicket],
