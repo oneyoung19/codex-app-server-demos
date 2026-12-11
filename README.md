@@ -1,6 +1,6 @@
 # Codex App Server · TypeScript 传输示例
 
-三个客户端发送同一条 prompt，流式打印模型回答，直到收到 `turn/completed`。你可以逐个运行，对比进程、连接和消息边界。运行客户端的终端都要进入本项目目录。
+前三个示例演示 stdio、WebSocket 和 Unix socket 的连接方式。第四个示例通过 Unix socket 注册自定义工具 `get_ticket`，由 TypeScript 客户端查询工单并把结果交回模型。运行命令时，各终端都要进入本项目目录。
 
 | 示例 | 客户端如何连接 | 服务的生命周期 |
 | --- | --- | --- |
@@ -64,6 +64,36 @@ pnpm run execute:unix "用一句中文解释 Unix socket"
 ```
 
 要复用已有 daemon，可从 `codex app-server daemon version` 的输出取得 `socketPath`，再运行 `CODEX_SOCKET=/实际路径 pnpm run execute:unix --check`。用完按 Ctrl+C 停止你在终端 A 启动的服务。
+
+## 4. 通过 Unix socket 查询工单
+
+终端 A 运行 `pnpm run server:unix`。如果第 3 节的服务仍在运行，直接复用它。终端 B 运行：
+
+```sh
+pnpm run execute:unix:ticket
+```
+
+默认提问会让模型调用 `get_ticket` 查询 `T-1001`。工具从内存中的示例数据返回标题「导出报表超时」、状态「处理中」和负责人「林岚」。可以换成另一张工单，也可以观察查询失败时的工具结果：
+
+```sh
+pnpm run execute:unix:ticket "请调用 get_ticket 查询 T-1002"
+pnpm run execute:unix:ticket "请调用 get_ticket 查询 T-9999"
+```
+
+一次工具调用会经过以下步骤：
+
+1. **注册**。客户端在 `initialize` 中开启 `capabilities.experimentalApi`，在 `thread/start.dynamicTools` 中发送工具名、描述和输入 schema。创建会话成功后，终端显示 `已注册工具 · get_ticket`。
+2. **调用**。模型选择该工具后，App Server 通过同一条 socket 连接发来 `item/tool/call`。终端的 `←` 行显示请求 ID、工具名和参数，例如 `{"ticketId":"T-1001"}`。
+3. **返回**。客户端执行当前实例注册的 handler，用原请求 ID 回复。终端的 `→` 行显示 `success` 和 `contentItems`。查询成功时，`inputText` 携带工单 JSON；参数错误或查无工单时，返回 `success: false` 和原因。
+4. **回答**。模型收到工具结果后继续生成答复，客户端流式打印文本，最后收到 `turn/completed`。工具和协议日志写入 stderr，模型答复写入 stdout。
+
+模型生成答复需要可用的模型登录或 provider 配置。示例工单存放在本机内存中。`--check` 仅运行握手；观察完整工具调用时使用上面的查询命令。动态工具接口在 Codex CLI 0.172.0 中属于实验性 API。[官方动态工具协议](https://developers.openai.com/codex/app-server/#dynamic-tool-calls-experimental)
+
+### 在不同实例中组装工具
+
+- [src/tools/get-ticket.ts](src/tools/get-ticket.ts) 导出 `getTicket`。它的 `spec` 描述模型可见的接口，`execute` 负责校验参数并查询工单。
+- [src/instances/ticket-support.ts](src/instances/ticket-support.ts) 选择 Unix socket、`tools: [getTicket]`、场景指令和默认问题。要创建另一个场景，可以在 `src/instances/` 下新增入口，导入所需工具，在 `tools` 数组中组合它们。
+- [src/demo.ts](src/demo.ts) 用同一个工具列表生成注册请求并分派调用。因此，同一份 `getTicket` 实现可以被多个实例复用，每个实例只执行自己注册的工具。
 
 ## 阅读协议代码
 

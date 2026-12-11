@@ -1,3 +1,5 @@
+import { invokeTool, type DemoTool } from "./tools/tool.ts";
+
 // Each transport delivers one complete JSON message at a time.
 export interface Connection {
   messages: AsyncIterable<string>;
@@ -6,20 +8,32 @@ export interface Connection {
 }
 
 type Turn = { id: string; status: string; error?: { message: string } | null };
+type DemoInstance = {
+  tools?: readonly DemoTool[];
+  defaultPrompt?: string;
+  developerInstructions?: string;
+};
 type ThreadItem = { type: string; id: string; text?: string };
 type Message = {
   id?: string | number;
   method?: string;
   result?: { userAgent?: string; thread?: { id: string }; turn?: Turn };
   error?: { code: number; message: string };
-  params?: { threadId?: string; turnId?: string; itemId?: string; delta?: string; item?: ThreadItem; turn?: Turn };
+  params?: {
+    threadId?: string; turnId?: string; itemId?: string; delta?: string; item?: ThreadItem; turn?: Turn;
+    namespace?: string | null; tool?: string; arguments?: unknown;
+  };
 };
 
-async function runTurn(connection: Connection, checkOnly: boolean, prompt: string) {
+async function runTurn(connection: Connection, checkOnly: boolean, prompt: string, instance: DemoInstance) {
   const send = (message: object) => connection.send(JSON.stringify(message));
+  const tools = instance.tools ?? [];
   await send({
     id: 1, method: "initialize",
-    params: { clientInfo: { name: "ts-transport-demo", version: "1.0.0" } },
+    params: {
+      clientInfo: { name: "ts-transport-demo", version: "1.0.0" },
+      capabilities: tools.length ? { experimentalApi: true } : undefined,
+    },
   });
 
   let threadId: string | undefined;
@@ -30,7 +44,18 @@ async function runTurn(connection: Connection, checkOnly: boolean, prompt: strin
 
     // Server-initiated requests and client requests have independent ID spaces.
     if (msg.method && msg.id !== undefined) {
-      if (["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].includes(msg.method)) {
+      if (msg.method === "item/tool/call" && tools.length) {
+        const call = msg.params;
+        if (!threadId || call?.threadId !== threadId || !call.turnId || (turnId && call.turnId !== turnId) ||
+            call.namespace != null || typeof call.tool !== "string") {
+          await send({ id: msg.id, error: { code: -32602, message: "Invalid tool request for this thread" } });
+          continue;
+        }
+        console.error("item/tool/call ←", msg.id, call.tool, JSON.stringify(call.arguments));
+        const result = await invokeTool(tools, call.tool, call.arguments);
+        await send({ id: msg.id, result });
+        console.error("item/tool/call →", msg.id, JSON.stringify(result));
+      } else if (["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].includes(msg.method)) {
         await send({ id: msg.id, result: { decision: "decline" } });
       } else {
         await send({ id: msg.id, error: { code: -32601, message: "Unsupported by this demo" } });
@@ -45,12 +70,17 @@ async function runTurn(connection: Connection, checkOnly: boolean, prompt: strin
       if (checkOnly) return;
       await send({
         id: 2, method: "thread/start",
-        params: { cwd: process.cwd(), sandbox: "read-only", approvalPolicy: "never", ephemeral: true },
+        params: {
+          cwd: process.cwd(), sandbox: "read-only", approvalPolicy: "never", ephemeral: true,
+          dynamicTools: tools.length ? tools.map((tool) => tool.spec) : undefined,
+          developerInstructions: instance.developerInstructions,
+        },
       });
     } else if (msg.id === 2 && msg.result) {
       threadId = msg.result.thread?.id;
       if (!threadId) throw new Error("thread/start 缺少 thread.id");
       console.error("thread/start → " + threadId);
+      if (tools.length) console.error("已注册工具 · " + tools.map((tool) => tool.spec.name).join(", "));
       await send({
         id: 3, method: "turn/start",
         params: { threadId, input: [{ type: "text", text: prompt }] },
@@ -78,18 +108,18 @@ async function runTurn(connection: Connection, checkOnly: boolean, prompt: strin
   throw new Error("连接已在任务完成前关闭");
 }
 
-export async function runDemo(connect: () => Promise<Connection>) {
+export async function runDemo(connect: () => Promise<Connection>, instance: DemoInstance = {}) {
   try {
     const args = process.argv.slice(2);
     const checkOnly = args.length === 1 && args[0] === "--check";
-    const prompt = args.join(" ") || "请只回复：连接成功。";
+    const prompt = args.join(" ") || instance.defaultPrompt || "请只回复：连接成功。";
     const connection = await connect();
     let timer: NodeJS.Timeout | undefined;
     try {
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("等待 Codex 超时")), checkOnly ? 15_000 : 180_000);
       });
-      await Promise.race([runTurn(connection, checkOnly, prompt), deadline]);
+      await Promise.race([runTurn(connection, checkOnly, prompt, instance), deadline]);
     } finally {
       clearTimeout(timer);
       connection.close();

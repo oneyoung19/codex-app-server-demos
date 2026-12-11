@@ -1,7 +1,16 @@
 import { on, once } from "node:events";
+import { createConnection } from "node:net";
+import { resolve } from "node:path";
 import WebSocket from "ws";
 import type { ClientOptions, RawData } from "ws";
 import type { Connection } from "./demo.ts";
+
+export function openUnixSocket(): Promise<Connection> {
+  const path = resolve(process.env.CODEX_SOCKET ?? ".run/codex.sock");
+  return openWebSocket("ws://localhost/", {
+    createConnection: () => createConnection({ path }),
+  });
+}
 
 export async function openWebSocket(url: string, options: ClientOptions = {}): Promise<Connection> {
   const socket = new WebSocket(url, { handshakeTimeout: 10_000, ...options });
